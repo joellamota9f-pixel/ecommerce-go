@@ -1,91 +1,199 @@
 package main
 
 import (
+	"bufio"
+	"errors"
 	"fmt"
+	"os"
+	"strconv"
+	"strings"
 
 	"ecommerce-go/catalogo"
 	"ecommerce-go/pedidos"
 	"ecommerce-go/reportes"
 )
 
+var errEntradaCerrada = errors.New("entrada cerrada")
+
+type consola struct {
+	lector *bufio.Scanner
+}
+
+func nuevaConsola() *consola {
+	return &consola{lector: bufio.NewScanner(os.Stdin)}
+}
+
+// texto muestra el mensaje y devuelve la línea escrita, sin espacios sobrantes.
+func (c *consola) texto(mensaje string) (string, error) {
+	fmt.Print(mensaje)
+	if !c.lector.Scan() {
+		return "", errEntradaCerrada
+	}
+	return strings.TrimSpace(c.lector.Text()), nil
+}
+
+// entero lee un número entero; si el texto no lo es, devuelve un error claro.
+func (c *consola) entero(mensaje string) (int, error) {
+	s, err := c.texto(mensaje)
+	if err != nil {
+		return 0, err
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		return 0, fmt.Errorf("%q no es un número entero válido", s)
+	}
+	return n, nil
+}
+
+// decimal lee un número con decimales; acepta coma o punto
+func (c *consola) decimal(mensaje string) (float64, error) {
+	s, err := c.texto(mensaje)
+	if err != nil {
+		return 0, err
+	}
+	n, err := strconv.ParseFloat(strings.Replace(s, ",", ".", 1), 64)
+	if err != nil {
+		return 0, fmt.Errorf("%q no es un número válido", s)
+	}
+	return n, nil
+}
+
 // listar muestra los productos en consola.
-func listar(cat []catalogo.Producto) {
-	if len(cat) == 0 {
+func listar(productos []*catalogo.Producto) {
+	if len(productos) == 0 {
 		fmt.Println("No hay productos para mostrar.")
 		return
 	}
-	for _, p := range cat {
-		fmt.Printf("%d | %s | $%.2f | stock: %d\n", p.ID, p.Nombre, p.Precio, p.Stock)
+	for _, p := range productos {
+		fmt.Println(p)
 	}
 }
 
-// agregarProducto recibe un apuntador al catálogo para poder
-// reemplazarlo por la nueva versión que devuelve catalogo.Agregar.
-func agregarProducto(cat *[]catalogo.Producto) {
-	var p catalogo.Producto
-	fmt.Print("ID: ")
-	fmt.Scan(&p.ID)
-	fmt.Print("Nombre (una sola palabra): ")
-	fmt.Scan(&p.Nombre)
-	fmt.Print("Precio: ")
-	fmt.Scan(&p.Precio)
-	fmt.Print("Stock: ")
-	fmt.Scan(&p.Stock)
-	*cat = catalogo.Agregar(*cat, p)
+// agregarProducto pide los datos, crea el producto (el constructor los valida)
+func agregarProducto(c *consola, cat *catalogo.Catalogo) error {
+	id, err := c.entero("ID: ")
+	if err != nil {
+		return err
+	}
+	nombre, err := c.texto("Nombre: ")
+	if err != nil {
+		return err
+	}
+	precio, err := c.decimal("Precio: ")
+	if err != nil {
+		return err
+	}
+	stock, err := c.entero("Stock: ")
+	if err != nil {
+		return err
+	}
+
+	prod, err := catalogo.NuevoProducto(id, nombre, precio, stock)
+	if err != nil {
+		return err
+	}
+	if err := cat.Agregar(prod); err != nil {
+		return err
+	}
 	fmt.Println("Producto agregado.")
+	return nil
 }
 
 // crearPedido arma un pedido, calcula el total con reglas y avanza el estado.
-func crearPedido(cat *[]catalogo.Producto) {
-	items := []pedidos.Item{}
+func crearPedido(c *consola, cat *catalogo.Catalogo) error {
+	pedido := pedidos.NuevoPedido()
+
 	for {
-		var id, cantidad int
-		fmt.Print("ID del producto (0 para terminar): ")
-		fmt.Scan(&id)
+		id, err := c.entero("ID del producto (0 para terminar): ")
+		if err != nil {
+			if errors.Is(err, errEntradaCerrada) {
+				return err
+			}
+			fmt.Println("Error:", err)
+			continue
+		}
 		if id == 0 {
 			break
 		}
-		prod, existe := catalogo.BuscarPorID(*cat, id)
-		if !existe {
-			fmt.Println("Ese producto no existe.")
+
+		prod, err := cat.BuscarPorID(id)
+		if err != nil {
+			fmt.Println("Error:", err)
 			continue
 		}
-		fmt.Print("Cantidad: ")
-		fmt.Scan(&cantidad)
-		if cantidad <= 0 || cantidad > prod.Stock {
-			fmt.Println("Cantidad no válida o sin stock suficiente.")
+
+		cantidad, err := c.entero("Cantidad: ")
+		if err != nil {
+			if errors.Is(err, errEntradaCerrada) {
+				return err
+			}
+			fmt.Println("Error:", err)
 			continue
 		}
-		items = append(items, pedidos.Item{Producto: prod, Cantidad: cantidad})
-		*cat = catalogo.DescontarStock(*cat, id, cantidad)
+
+		// AgregarItem valida la cantidad y descuenta el stock en un solo paso.
+		if err := pedido.AgregarItem(prod, cantidad); err != nil {
+			fmt.Println("Error:", err)
+			continue
+		}
 	}
 
-	if len(items) == 0 {
-		fmt.Println("El pedido está vacío.")
-		return
+	if pedido.Vacio() {
+		return pedidos.ErrPedidoVacio
 	}
 
-	subtotal := pedidos.Subtotal(items)
-	calcular := pedidos.IVA(15)
-	if subtotal > 100 {
-		calcular = pedidos.Componer(pedidos.Descuento(10), pedidos.IVA(15))
-		fmt.Println("Se aplicó 10% de descuento por compra mayor a $100.")
+	subtotal := pedido.Subtotal()
+	regla, err := pedidos.ReglaPorDefecto(subtotal)
+	if err != nil {
+		return err
+	}
+	total, err := pedido.Total(regla)
+	if err != nil {
+		return err
 	}
 
-	estado := pedidos.Pendiente
-	fmt.Printf("Subtotal: $%.2f | Total con IVA: $%.2f | Estado: %s\n", subtotal, calcular(subtotal), estado)
-	estado = pedidos.Siguiente(estado)
-	fmt.Println("Estado actualizado a:", estado)
+	fmt.Printf("Subtotal: $%.2f | Reglas: %s | Total: $%.2f\n", subtotal, regla.Descripcion(), total)
+	fmt.Println("Estado:", pedido.Estado())
+	if err := pedido.Avanzar(); err != nil {
+		return err
+	}
+	fmt.Println("Estado actualizado a:", pedido.Estado())
+	return nil
+}
+
+// cargarDatosDeEjemplo crea el catálogo inicial. Si algún dato fuera inválido
+func cargarDatosDeEjemplo() (*catalogo.Catalogo, error) {
+	cat := catalogo.Nuevo()
+	datos := []struct {
+		id     int
+		nombre string
+		precio float64
+		stock  int
+	}{
+		{1, "Laptop", 650.00, 5},
+		{2, "Mouse", 15.50, 20},
+		{3, "Teclado", 35.00, 2},
+	}
+	for _, d := range datos {
+		prod, err := catalogo.NuevoProducto(d.id, d.nombre, d.precio, d.stock)
+		if err != nil {
+			return nil, err
+		}
+		if err := cat.Agregar(prod); err != nil {
+			return nil, err
+		}
+	}
+	return cat, nil
 }
 
 func main() {
-	cat := []catalogo.Producto{
-		{ID: 1, Nombre: "Laptop", Precio: 650.00, Stock: 5},
-		{ID: 2, Nombre: "Mouse", Precio: 15.50, Stock: 20},
-		{ID: 3, Nombre: "Teclado", Precio: 35.00, Stock: 2},
+	cat, err := cargarDatosDeEjemplo()
+	if err != nil {
+		fmt.Println("No se pudo cargar el catálogo inicial:", err)
+		os.Exit(1)
 	}
 
-	var opcion int
+	c := nuevaConsola()
 	for {
 		fmt.Println("\n===== TIENDA E-COMMERCE =====")
 		fmt.Println("1. Agregar producto")
@@ -95,30 +203,48 @@ func main() {
 		fmt.Println("5. Ver productos con stock bajo")
 		fmt.Println("6. Ver valor del inventario")
 		fmt.Println("0. Salir")
-		fmt.Print("Opción: ")
-		fmt.Scan(&opcion)
 
-		switch opcion {
-		case 1:
-			agregarProducto(&cat)
-		case 2:
-			listar(cat)
-		case 3:
-			var texto string
-			fmt.Print("Buscar: ")
-			fmt.Scan(&texto)
-			listar(catalogo.Buscar(cat, texto))
-		case 4:
-			crearPedido(&cat)
-		case 5:
-			listar(reportes.ProductosBajoStock(cat, 3))
-		case 6:
-			fmt.Printf("Valor total del inventario: $%.2f\n", reportes.ValorInventario(cat))
-		case 0:
-			fmt.Println("¡Hasta luego!")
-			return
-		default:
-			fmt.Println("Opción no válida.")
+		opcion, err := c.entero("Opción: ")
+		if err == nil {
+			err = ejecutar(opcion, c, cat)
+			if err == nil && opcion == 0 {
+				return
+			}
+		}
+
+		if err != nil {
+			if errors.Is(err, errEntradaCerrada) {
+				fmt.Println("\nEntrada cerrada. Hasta luego.")
+				return
+			}
+			fmt.Println("Error:", err)
 		}
 	}
+}
+
+// ejecutar realiza la acción elegida en el menú y devuelve el error, si lo hay.
+func ejecutar(opcion int, c *consola, cat *catalogo.Catalogo) error {
+	switch opcion {
+	case 1:
+		return agregarProducto(c, cat)
+	case 2:
+		listar(cat.Listar())
+	case 3:
+		texto, err := c.texto("Buscar: ")
+		if err != nil {
+			return err
+		}
+		listar(cat.Buscar(texto))
+	case 4:
+		return crearPedido(c, cat)
+	case 5:
+		listar(reportes.ProductosBajoStock(cat, 3))
+	case 6:
+		fmt.Printf("Valor total del inventario: $%.2f\n", reportes.ValorInventario(cat))
+	case 0:
+		fmt.Println("¡Hasta luego!")
+	default:
+		return fmt.Errorf("la opción %d no es válida", opcion)
+	}
+	return nil
 }
