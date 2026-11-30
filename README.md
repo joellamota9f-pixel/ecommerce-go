@@ -21,8 +21,7 @@ ecommerce-go/
 │   ├── reportes.go
 │   └── reportes_test.go
 ├── docs/
-│   ├── memoria_tecnica.md
-│   └── guion_videos.md
+│   ├── Aprendizaje Autónomo 2 Desarrollo del Sistemas de Gestión.pdf
 ├── go.mod
 ├── main.go
 └── README.md
