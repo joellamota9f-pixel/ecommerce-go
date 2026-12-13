@@ -157,3 +157,15 @@ func (c *Catalogo) BuscarPorID(id int) (*Producto, error) {
 	}
 	return nil, fmt.Errorf("%w (ID %d)", ErrNoEncontrado, id)
 }
+
+// Eliminar quita un producto del catálogo por su ID (lo usa el servicio web
+// DELETE /api/productos/{id}). Devuelve ErrNoEncontrado si no existe.
+func (c *Catalogo) Eliminar(id int) error {
+	for i, p := range c.productos {
+		if p.id == id {
+			c.productos = append(c.productos[:i], c.productos[i+1:]...)
+			return nil
+		}
+	}
+	return fmt.Errorf("%w (ID %d)", ErrNoEncontrado, id)
+}

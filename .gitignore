@@ -1,10 +1,5 @@
-# Binarios y archivos temporales
 *.exe
-*.test
 *.out
-*.log
-
-# Configuración local del editor
+/bin/
 .vscode/
 .idea/
-.DS_Store

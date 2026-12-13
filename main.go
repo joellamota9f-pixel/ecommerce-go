@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"strconv"
@@ -187,10 +188,22 @@ func cargarDatosDeEjemplo() (*catalogo.Catalogo, error) {
 }
 
 func main() {
+	web := flag.Bool("web", false, "inicia los servicios web en lugar del menú de consola")
+	puerto := flag.String("puerto", "8080", "puerto de los servicios web")
+	flag.Parse()
+
 	cat, err := cargarDatosDeEjemplo()
 	if err != nil {
 		fmt.Println("No se pudo cargar el catálogo inicial:", err)
 		os.Exit(1)
+	}
+
+	if *web {
+		if err := servirWeb(cat, *puerto); err != nil {
+			fmt.Println("Error en el servidor web:", err)
+			os.Exit(1)
+		}
+		return
 	}
 
 	c := nuevaConsola()
