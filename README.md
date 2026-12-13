@@ -4,12 +4,12 @@ Proyecto integrador de **Programación Orientada a Objetos**. Permite administra
 
 | | |
 |---|---|
-| **Integrante** | Pedro Joel Lamota Mena (trabajo individual) |
+| **Integrante** | Pedro Joel Lamota Mena |
 | **Universidad** | Universidad Internacional del Ecuador (UIDE), Ingeniería en Ciberseguridad |
 | **Docente** | Ing. Carlos Andrés Arévalo Torres |
 | **Asignatura** | Programación Orientada a Objetos |
 | **Repositorio** | https://github.com/joellamota9f-pixel/ecommerce-go |
-| **Fecha** | 10 de diciembre de 2026 |
+| **Fecha** | 13 de diciembre de 2026 |
 
 ## Objetivo del programa
 
